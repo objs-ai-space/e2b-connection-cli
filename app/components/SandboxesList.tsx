@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { 
   Trash2, RefreshCw, Globe, 
-  Cpu, HardDrive, Clock, Box, Loader2 
+  Cpu, HardDrive, Clock, Box, Loader2, Download 
 } from 'lucide-react'
 
 interface Sandbox {
@@ -29,6 +29,7 @@ export default function SandboxesList() {
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [loadingUrls, setLoadingUrls] = useState<Record<string, boolean>>({})
   const [killingIds, setKillingIds] = useState<Set<string>>(new Set())
+  const [downloadingIds, setDownloadingIds] = useState<Set<string>>(new Set())
 
   useEffect(() => {
     fetchSandboxes()
@@ -105,6 +106,37 @@ export default function SandboxesList() {
       console.error('Failed to kill sandbox:', err)
     } finally {
       setKillingIds(prev => {
+        const next = new Set(prev)
+        next.delete(sandboxId)
+        return next
+      })
+    }
+  }
+
+  const downloadCodebase = async (sandboxId: string) => {
+    if (downloadingIds.has(sandboxId)) return
+    
+    setDownloadingIds(prev => new Set(prev).add(sandboxId))
+    try {
+      const response = await fetch('/api/sandbox/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sandboxId }),
+      })
+      
+      const data = await response.json()
+      if (response.ok && data.downloadUrl) {
+        // Open download URL in new tab
+        window.open(data.downloadUrl, '_blank')
+      } else {
+        console.error('Failed to download codebase:', data.error)
+        setError(`Download failed: ${data.error}`)
+      }
+    } catch (err) {
+      console.error('Failed to download codebase:', err)
+      setError('Failed to download codebase')
+    } finally {
+      setDownloadingIds(prev => {
         const next = new Set(prev)
         next.delete(sandboxId)
         return next
@@ -217,18 +249,34 @@ export default function SandboxesList() {
                       {sandbox.sandboxId}
                     </span>
                   </div>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); killSandbox(sandbox.sandboxId); }}
-                    disabled={killingIds.has(sandbox.sandboxId)}
-                    className="p-1 text-gray-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 rounded transition-colors flex-shrink-0"
-                    title="Delete sandbox"
-                  >
-                    {killingIds.has(sandbox.sandboxId) ? (
-                      <Loader2 size={12} className="animate-spin" />
-                    ) : (
-                      <Trash2 size={12} />
+                  <div className="relative z-10 flex items-center gap-1 flex-shrink-0">
+                    {sandbox.state === 'running' && (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); downloadCodebase(sandbox.sandboxId); }}
+                        disabled={downloadingIds.has(sandbox.sandboxId)}
+                        className="p-1 text-gray-500 hover:text-blue-400 hover:bg-blue-500/10 disabled:opacity-50 rounded transition-colors"
+                        title="Download codebase"
+                      >
+                        {downloadingIds.has(sandbox.sandboxId) ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <Download size={12} />
+                        )}
+                      </button>
                     )}
-                  </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); killSandbox(sandbox.sandboxId); }}
+                      disabled={killingIds.has(sandbox.sandboxId)}
+                      className="p-1 text-gray-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50 rounded transition-colors"
+                      title="Delete sandbox"
+                    >
+                      {killingIds.has(sandbox.sandboxId) ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Trash2 size={12} />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Row 2: Template + Stats */}
@@ -259,12 +307,6 @@ export default function SandboxesList() {
                   </div>
                 )}
 
-                {/* Hover hint */}
-                {sandbox.state === 'running' && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-gray-900/80 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                    <span className="text-xs text-white font-medium">Click to open workspace</span>
-                  </div>
-                )}
               </div>
             ))}
           </div>

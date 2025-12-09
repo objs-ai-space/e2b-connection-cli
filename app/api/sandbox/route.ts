@@ -35,8 +35,8 @@ export async function POST(request: NextRequest) {
         const sandbox = await BaseSandbox.create(templateId, { apiKey })
         const createdSandboxId = sandbox.sandboxId
         
-        // Store the sandbox instance
-        storeSandbox(createdSandboxId, sandbox)
+        // Store the sandbox instance with template ID
+        storeSandbox(createdSandboxId, sandbox, templateId)
         sandboxInstance = sandbox
 
         return NextResponse.json({
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
           sandboxId: createdSandboxId,
           templateId,
         })
-      } catch (sdkError: any) {
+      } catch (sdkError: unknown) {
         // Fallback to CLI if SDK fails
         console.warn('SDK creation failed, trying CLI:', sdkError)
         
@@ -65,8 +65,9 @@ export async function POST(request: NextRequest) {
         const match = fullOutput.match(/sandbox ID (\w+)/i)
         
         if (!match) {
+          const sdkErrorMsg = sdkError instanceof Error ? sdkError.message : String(sdkError)
           return NextResponse.json(
-            { error: `Failed to extract sandbox ID: ${fullOutput}. SDK error: ${sdkError.message}` },
+            { error: `Failed to extract sandbox ID: ${fullOutput}. SDK error: ${sdkErrorMsg}` },
             { status: 500 }
           )
         }
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest) {
         // Try to connect using SDK
         try {
           const sandbox = await BaseSandbox.connect(createdSandboxId, { apiKey })
-          storeSandbox(createdSandboxId, sandbox)
+          storeSandbox(createdSandboxId, sandbox, templateId)
           sandboxInstance = sandbox
         } catch (connectError) {
           console.warn('Failed to connect via SDK:', connectError)
@@ -107,7 +108,7 @@ export async function POST(request: NextRequest) {
 
       const sandbox = await BaseSandbox.create({ apiKey })
       sandboxInstance = sandbox
-      storeSandbox(sandbox.sandboxId, sandbox)
+      storeSandbox(sandbox.sandboxId, sandbox, undefined)
 
       return NextResponse.json({
         message: 'Sandbox created successfully',
@@ -133,16 +134,18 @@ export async function POST(request: NextRequest) {
 
       try {
         const sandbox = await BaseSandbox.connect(sandboxId, { apiKey })
-        storeSandbox(sandboxId, sandbox)
+        // When connecting to existing sandbox, we don't know the template
+        storeSandbox(sandboxId, sandbox, undefined)
         sandboxInstance = sandbox
         
         return NextResponse.json({
           message: 'Connected to sandbox successfully',
           sandboxId: sandbox.sandboxId,
         })
-      } catch (error: any) {
+      } catch (error: unknown) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
         return NextResponse.json(
-          { error: `Failed to connect: ${error.message}` },
+          { error: `Failed to connect: ${errorMsg}` },
           { status: 500 }
         )
       }
@@ -162,9 +165,10 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const errorMsg = error instanceof Error ? error.message : 'Failed to process request'
     return NextResponse.json(
-      { error: error.message || 'Failed to process request' },
+      { error: errorMsg },
       { status: 500 }
     )
   }
